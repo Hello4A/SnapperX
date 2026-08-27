@@ -1,0 +1,86 @@
+# Version catalog for SnapperX.
+# ✅ VERIFIED (2026-08): `:app:assembleDebug` BUILD SUCCESSFUL on this machine (Gradle 8.13) —
+#    every wired version compiles + packages into app-debug.apk (not just resolves).
+#    onnxruntime/opencv/dexkit/libxposed all fetch, compile, and pack. See docs/TESTING.md「构建前置」.
+#    `room` is declared but not yet wired into any module (so not build-checked).
+# Compatibility targets: compileSdk 36 (Android 16), minSdk 26, targetSdk 36 — requires a recent AGP.
+
+[versions]
+# --- Build ---
+agp = "8.13.0"                 # supports compileSdk 36; verified — `gradle help` + :app config OK
+kotlin = "2.1.21"
+ksp = "2.1.21-2.0.1"
+
+# --- AndroidX / Compose ---
+coreKtx = "1.15.0"
+lifecycle = "2.9.0"
+activityCompose = "1.10.0"
+composeBom = "2025.06.00"
+datastore = "1.1.1"
+room = "2.7.1"
+
+# --- Xposed (modern libxposed API) ---
+# 101.x needs compileSdk 36. A 102.x bump needs compileSdk 37 (Android 17 preview, > AGP 8.13) and is NOT
+# required to be listed/loaded on this device's api=102 framework — 101 IS the modern API (verified on-device
+# 2026-08: the on-device LSPosed reports api=102 and loads modern modules; 101-vs-102 is not the listing gate).
+libxposed = "101.0.0"          # io.github.libxposed:api / :service
+
+# --- Deobfuscation ---
+dexkit = "2.0.6"               # org.luckypray:dexkit (Core is LGPL-3.0 — see THIRD_PARTY_NOTICES)
+
+# --- OCR runtime ---
+onnxruntime = "1.19.2"         # com.microsoft.onnxruntime:onnxruntime-android
+opencv = "4.11.0"              # org.opencv:opencv — resolves from Maven Central (no local AAR needed)
+
+# --- Async / serialization / net ---
+coroutines = "1.9.0"
+serialization = "1.7.3"
+okhttp = "4.12.0"
+retrofit = "2.11.0"
+
+# --- UI helpers (optional) ---
+miuix = "0.4.5"                # compose-miuix-ui — EXPERIMENTAL API, Settings UI only
+coil = "2.7.0"
+
+# --- Logging ---
+timber = "5.0.1"
+
+[libraries]
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+androidx-lifecycle-runtime = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }
+androidx-lifecycle-service = { module = "androidx.lifecycle:lifecycle-service", version.ref = "lifecycle" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+androidx-compose-ui = { module = "androidx.compose.ui:ui" }
+androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
+androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
+androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+androidx-room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
+androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+
+libxposed-api = { module = "io.github.libxposed:api", version.ref = "libxposed" }
+libxposed-service = { module = "io.github.libxposed:service", version.ref = "libxposed" }
+
+dexkit = { module = "org.luckypray:dexkit", version.ref = "dexkit" }
+
+onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
+opencv = { module = "org.opencv:opencv", version.ref = "opencv" }
+
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit" }
+
+miuix = { module = "top.yukonga.miuix.kmp:miuix", version.ref = "miuix" }
+coil-compose = { module = "io.coil-kt:coil-compose", version.ref = "coil" }
+timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

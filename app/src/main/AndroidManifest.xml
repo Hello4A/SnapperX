@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application
+        android:name=".SnapperXApp"
+        android:allowBackup="false"
+        android:label="SnapperX"
+        android:supportsRtl="true"
+        tools:targetApi="36">
+
+        <!-- SnapperX is a MODERN libxposed module — discovered via META-INF/xposed/* (module.prop
+             min/targetApiVersion=102, staticScope=true, java_init.list -> SnapperXModule) plus the
+             io.github.libxposed.service.XposedProvider merged in from libxposed:service. These classic
+             meta-data keys are kept only for managers that also list via the legacy `xposedmodule` flag;
+             the modern scanner ignores `xposedminversion` and reads module.prop. -->
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data android:name="xposeddescription" android:value="SnapperX for HyperOS" />
+        <meta-data android:name="xposedminversion" android:value="100" />
+
+        <!-- Settings / console UI. -->
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+    </application>
+</manifest>

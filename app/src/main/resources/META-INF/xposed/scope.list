@@ -1,0 +1,7 @@
+# SnapperX Xposed scope — minimal by design.
+# Ship with ONLY the Xiaomi partial-screenshot package. Widening scope = widening blast radius.
+com.miui.screenshot
+
+# --- Held back until Phase 0 proves they are strictly required (see docs/HOOKING.md) ---
+# com.android.systemui   # only if the screenshot request router lives in SystemUI on this ROM
+# android                # (system_server) — AVOID; never run OCR/network here. Add only for a routing hook.

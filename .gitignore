@@ -1,0 +1,41 @@
+# Gradle / Android
+.gradle/
+build/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE
+.idea/
+*.iml
+.kotlin/
+
+# Reverse-engineering artifacts (pulled APKs / decompiled sources — never commit)
+re-artifacts/
+docs/reverse-engineering/**/*.apk
+docs/reverse-engineering/**/decompiled/
+
+# OCR models (downloaded at runtime; do not commit large binaries)
+**/models/**/*.onnx
+**/models/**/*.nb
+**/models/**/*.bin
+
+# Secrets — never commit API keys / keystores
+*.keystore
+*.jks
+keystore.properties
+secrets.properties
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local scratch / temp artifacts (debug dumps, screenshots — never commit)
+scratch/
+*TempImage*.png
