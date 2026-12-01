@@ -3,14 +3,13 @@ package io.github.snapperx.compat
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Per-process crash guard for the Hook layer (see AGENTS.md: "3 crashes/boot → circuit-break").
+ * Per-process crash guard for the Hook layer.
  *
  * HOOK-001 scope: in-memory counting only. Once [threshold] failures are recorded within the life of the
  * hooked process, [isTripped] latches true and callers MUST stop attempting interception and let the
  * native Xiaomi screenshot path run untouched.
- *
- * TODO(COMPAT-001): persist the trip flag to protected storage keyed by boot id so it survives a process
- * restart within the same boot, and expose a Settings "reset" (DESIGN §70).
+ * This state is deliberately not persisted. A new `com.miui.screenshot` process receives a new breaker
+ * and attempts installation again.
  */
 class CircuitBreaker(private val threshold: Int = DEFAULT_THRESHOLD) {
 
@@ -22,6 +21,9 @@ class CircuitBreaker(private val threshold: Int = DEFAULT_THRESHOLD) {
     /** True once too many failures have accumulated. Latches; never auto-resets within this process. */
     val isTripped: Boolean get() = tripped
 
+    /** Hook callbacks must no-op when this becomes false. */
+    val callbacksAllowed: Boolean get() = !tripped
+
     /** Record one hook failure. Returns true if this failure is the one that tripped the breaker. */
     fun recordFailure(): Boolean {
         if (tripped) return false
@@ -32,7 +34,7 @@ class CircuitBreaker(private val threshold: Int = DEFAULT_THRESHOLD) {
         return false
     }
 
-    /** Reset counters (e.g. after a clean interception cycle, or a user-triggered recovery). */
+    /** Reset counters for deterministic tests; production recovery is a screenshot-process restart. */
     fun reset() {
         failures.set(0)
         tripped = false

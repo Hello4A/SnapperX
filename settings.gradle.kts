@@ -17,7 +17,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // libxposed API/service + DexKit + Miuix are published to Maven Central / JitPack.
+        // libxposed API/service and historical tooling coordinates resolve from these repositories.
         maven("https://api.xposed.info/")            // legacy mirror (optional)
         maven("https://jitpack.io")
     }

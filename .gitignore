@@ -39,3 +39,11 @@ Thumbs.db
 # Local scratch / temp artifacts (debug dumps, screenshots — never commit)
 scratch/
 *TempImage*.png
+
+# Local release credentials and tooling
+.signing/
+.tools/
+.env
+.env.*
+!.env.example
+*.log

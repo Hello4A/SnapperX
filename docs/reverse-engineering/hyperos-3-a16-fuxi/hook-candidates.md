@@ -2,7 +2,8 @@
 
 > 每个候选一张卡（格式见 DESIGN §44）。状态流转：候选 → 已验证 → 已废弃。
 > 绑定 `com.miui.screenshot` versionCode `10602018`（versionName `RELEASE-1.6.2.18`）。
-> 名称来自 JADX 1.5.1 静态反编译（`re-artifacts/jadx-out/screenshot/`）。**混淆名**（如 `p2.C0664o`）为该 APK 内的稳定符号，但**跨 versionCode 会漂移** → 运行时必须走 DexKit 特征解析（RE-004），本文名字仅作特征锚点，不得硬编码。
+> 名称来自 JADX 1.5.1 静态反编译（`re-artifacts/jadx-out/screenshot/`）。**混淆名**（如 `p2.C0664o`）为该 APK 内的稳定符号，但**跨 versionCode 会漂移**。当前实现把离线结果写入 version-keyed profile，宿主只做 `loadClass` + 结构核验；宿主内 DexKit 路线已否决。
+> 2026-09-23 校准：H3/H4/H6/H7/H9/H10 均已在 vc `10602018` 真机验证；H3 当前落点是具体矩形监听器真实二进制名 `r2.c#onTouch`，只变换临时事件坐标以实现四边磁吸。H6 当前已从历史六键扩展为七键。H11 已由早期的 dispatcher 空消息改为 Android 16 系统截图键，以保留 framework Messenger 生命周期和原生预览→编辑退出链。下文“加 2 键”和较早的“待真机”字样属于当时逆向记录，不表示当前功能状态。
 > ⚠ 全程未导出任何屏幕像素；以下仅类/方法结构。
 
 ## §43 十四问回答区
@@ -42,8 +43,8 @@
 - **类/方法**：`r2.AbstractViewOnTouchListenerC0724d`（`R2/`，`package r2;`）· `d()`→`Rect`、`e(Rect, PartialScreenshotView)` 落定、`onTouch()` 交互；具体形状 `R2.C0721a`(椭圆)/`C0722b`(自由)/`C0723c`(矩形)
 - **产物**：`Rect`（选区）+ 形状产物 `s2.f`（持 `Rect f12697d`，`b(Canvas)` 绘制）
 - **依据**：`abstract Bitmap b(Bitmap)` / `abstract Rect d()` / `abstract void a(PartialScreenshotView)` 抽象契约；`PartialScreenshotView` 持 `s2.f f8136b` + `setProduct()`
-- **用途**：为 H4 提供选区上下文（形状/Rect）；可先只读观察选区尺寸
-- **状态**：候选
+- **当前用途**：固定矩形后，Hook 具体类真实二进制名 `r2.c#onTouch(View, MotionEvent)`；读取同类唯一 `(): Rect` 方法做原生命中区镜像，仅复制并变换 `MotionEvent` 坐标，实现 12dp 进入/18dp 释放的四边磁吸
+- **状态**：已验证（2026-09-23，Xiaomi 13；新建、边框缩放、整框移动）
 
 ### 候选：保存（H5）
 - **Hook 代号**：H5
@@ -121,4 +122,3 @@ if (f8373l <= 0) s();                                            // 收尾清理
 - **正确顺序（主线程）**：`c0(false)` → `C()`。二者都用反射调用、分别 try/catch，deactivate 失败不得阻断 dismiss。收尾后 `runningCount` 回 0，进程可连续服务多轮截图。
 
 - **状态**：已真机验证（OCR 键 + 翻译键 + 翻译后自动关闭 + 可重复呼出）。
-

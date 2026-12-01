@@ -28,4 +28,5 @@ dependencies {
     // reserved for the offline / app-process profile GENERATOR (RE-004), never the com.miui.screenshot host.
     compileOnly(libs.libxposed.api)      // Xposed API is provided by the framework at runtime
     implementation(libs.timber)
+    testImplementation(libs.junit4)
 }

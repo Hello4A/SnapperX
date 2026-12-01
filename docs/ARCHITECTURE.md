@@ -1,28 +1,26 @@
-# 架构 ARCHITECTURE
+# 当前架构
 
-> 权威内容在 `DESIGN.md` Part B（§10–§16）与 Part F（§48–§55）。本文件只做导览与不变量。
+```text
+SnapperX App 进程
+  SettingsActivity ── XposedService Remote Preferences ── snapperx/hook_enabled
 
-## 一图流
-
+com.miui.screenshot 进程
+  SnapperXModule
+    └─ SnapperXCore
+       └─ HyperOsScreenshotAdapter → HyperOs3Strategy / HyperOs4Strategy
+          ├─ H3 原生矩形触摸坐标变换与磁吸
+          ├─ H10 请求路由：fullscreen → 小米原生 partial dispatcher
+          ├─ H7 controller 捕获与 dismiss 清理
+          ├─ H6 原生 ActionBar 注入“识别 / 翻译 / 截图”（竖屏右栏 / 横屏底栏）
+          ├─ H9 小米原生按钮模糊样式
+          ├─ H11 截图键：关闭 partial → 原生全屏请求 / 单次 H10 旁路
+          └─ H4 实时裁剪与 CroppedRegionCache 兜底
+                ├─ XiaomiTaiyiOcr / XiaomiVisionOcr
+                └─ NativeTranslateLauncher → 小米原生翻译卡
 ```
-com.miui.screenshot (被 Hook, 薄)  ──IPC(图像句柄)──▶  io.github.snapperx (App, 厚)
-        │ 失败/熔断                                        │  ├─ 主进程: Session / Pin / 翻译路由 / 设置
-        ▼                                                 │  └─ :ocr 进程: PP-OCRv6 (native 隔离)
-   小米原生保存 (逃生通道)                                    └─ 翻译默认 → 小米原生识屏 (aiasst.vision 等)
-```
 
-## 分层（详见 §11）
+这是 6 模块、进程内 Thin Hook 架构。SnapperX App 只承载设置页和 libxposed 服务监听，不常驻；截图功能不依赖 App 进程。没有 Bitmap IPC、独立 OCR 进程、自带 ONNX/OpenCV 或自绘截图 UI。
 
-Hook 层 → IPC 层 → 会话层 → 功能层 → 应用层 + 兼容层。
+失败路径统一为：恢复被临时改写的宿主参数（如 H10 `Message.what`）→ 记录 Hook 完整性错误 → 达到 3 次后当前截图进程熔断 → 已安装回调 no-op → 小米原始方法继续。
 
-## 架构不变量（Invariants，违反即 bug）
-
-1. Hook 层任何路径失败 → 静默放行原生（§13、§70）。
-2. 系统进程内不跑 OCR/网络（§5.3）；重活只在 App 进程 / `:ocr` 进程。
-3. 大图像只走 HardwareBuffer/SharedMemory/临时文件，绝不走普通 Binder（§46）。
-4. 依赖方向单向：`app → features/hook`，`features → core-session/ipc`，`hook-* → hook-api`；无反向（§54）。
-5. scope 最小：出厂只含 `com.miui.screenshot`（§16）。
-
-## 模块地图
-
-见 `DESIGN.md` §48 表 与根 `AGENTS.md`。
+H11 不直接抓屏。HyperOS 3 策略修改控制器实际持有的 `WindowManager.LayoutParams`（`alpha=0`、`windowAnimations=0`），再沿小米原生 `deactivate + dismiss` 清理；窗口 detach 后发送小米原生全屏截图广播。HyperOS 4 策略复用控制器的原生全屏回调。一次性限时旁路只覆盖随后的首条 fullscreen 请求，外部全屏请求仍由 H10 转为区域截图。

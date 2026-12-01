@@ -16,16 +16,16 @@ import android.graphics.Bitmap
  * its original.
  *
  * ── OWNERSHIP ──
- * The cache owns the stored copy and recycles the previous one on every [put]/[clear]. Readers obtain the
- * copy via [peek] and MUST NOT recycle it — the sibling key (e.g. translate after OCR) may read it again in
- * the same screenshot session. It stays valid until the next [put]/[clear].
+ * The cache owns the stored copy and recycles the previous one on every [put]/[clear]. Readers obtain an
+ * independent immutable copy via [snapshot] and own that returned Bitmap; they MUST recycle it when their
+ * asynchronous action finishes. A session clear can therefore never recycle pixels still used by OCR.
  *
  * ── RED LINES (AGENTS.md) ──
  * Pixels live only in this process' heap; they are NEVER logged or persisted here. The copy is made only
  * inside the com.miui.screenshot host, only while the main switch is ON, and only for the crop the user
  * explicitly produced.
  *
- * Thread-safe: [put] runs on the host's save worker thread; [peek] on the OCR IO thread.
+ * Thread-safe: [put] runs on the host's save worker thread; [snapshot] on the OCR/UI action thread.
  */
 object CroppedRegionCache {
 
@@ -33,14 +33,19 @@ object CroppedRegionCache {
     private var slot: Bitmap? = null
 
     /**
-     * Store an immutable copy of [source], recycling any previous slot. Returns false (no-op) if the source
-     * is already recycled or the copy fails — the caller keeps whatever it had; the keys simply no-op.
+     * Store an immutable copy of [source], recycling any previous slot. If the source is recycled or the
+     * copy fails, the previous slot is invalidated as well: returning an older selection is worse than
+     * returning no selection.
      */
     fun put(source: Bitmap): Boolean = synchronized(lock) {
         val copy = try {
-            if (source.isRecycled) return false
-            source.copy(Bitmap.Config.ARGB_8888, /* isMutable = */ false) ?: return false
+            if (source.isRecycled) null
+            else source.copy(Bitmap.Config.ARGB_8888, /* isMutable = */ false)
         } catch (_: Throwable) {
+            null
+        }
+        if (copy == null) {
+            clearLocked()
             return false
         }
         val previous = slot
@@ -51,22 +56,32 @@ object CroppedRegionCache {
         true
     }
 
-    /**
-     * The current cached crop, or null if none / already recycled. Owned by the cache — read it, do NOT
-     * recycle it. Valid until the next [put]/[clear].
-     */
-    fun peek(): Bitmap? = synchronized(lock) {
-        slot?.takeUnless { it.isRecycled }
+    /** Return an immutable caller-owned copy of the current crop. The caller MUST recycle it. */
+    fun snapshot(): Bitmap? = synchronized(lock) {
+        val current = slot
+        if (current == null || current.isRecycled) {
+            slot = null
+            return null
+        }
+        try {
+            current.copy(Bitmap.Config.ARGB_8888, /* isMutable = */ false)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     /** Drop and recycle the cached crop (e.g. when the screenshot UI dismisses). Idempotent. */
     fun clear() {
         synchronized(lock) {
-            val previous = slot
-            slot = null
-            if (previous != null && !previous.isRecycled) {
-                runCatching { previous.recycle() }
-            }
+            clearLocked()
+        }
+    }
+
+    private fun clearLocked() {
+        val previous = slot
+        slot = null
+        if (previous != null && !previous.isRecycled) {
+            runCatching { previous.recycle() }
         }
     }
 }

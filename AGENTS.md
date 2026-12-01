@@ -1,83 +1,56 @@
 # SnapperX Agent Guide
 
-> 给 Codex / Claude / 任何贡献者的**地图**（不是百科）。详细内容在 `docs/`。
+本项目是已有实现，不是新项目。修改前先读 `HANDOFF.md`、本文件、`docs/DESIGN.md`、`docs/TASKS.md`、`docs/TESTING.md`，再沿实际调用链检查源码和 Git 状态。HANDOFF 与源码冲突时，以源码、构建和 Git 为准。
 
-## Goal
+遇到不确定问题，不猜测；先查官方文档、官方源码和相关 GitHub 仓库，再结合本项目版本与真机证据判断。
 
-Enhance Xiaomi **partial screenshot**, do not replace `com.miui.screenshot`.
-Hook the native region-screenshot workflow and insert a Snapper-3-style Action pipeline
-(Pin / OCR / Translate / Annotate / Save / Share). **Thin Hook, Thick App.**
+## 当前目标与架构
 
-Target baseline: Xiaomi 13 `fuxi`, HyperOS OS3.0 / Android 16 (API 36),
-`com.miui.screenshot` v1.6.2.18 (vc 10602018). See
-`docs/reverse-engineering/hyperos-3-a16-fuxi/package-info.md`.
+SnapperX 增强 `com.miui.screenshot` 的原生区域截图。当前架构是 6 模块 Thin Hook：所有功能都在截图宿主进程中复用小米现有能力，不启动 SnapperX 后台服务，不搬运 Bitmap 到 App 进程，不内置 OCR runtime。
 
-## Core constraints (硬约束，违反即回退)
+| 模块 | 当前职责 |
+|---|---|
+| `app` | `SnapperXModule`、`SnapperXCore`、libxposed Remote Preferences 设置页 |
+| `hook-api` | `HookHost`、`HookPoints`、`CroppedRegionCache` 等框架无关契约 |
+| `hook-xiaomi` | HyperOS 3/4 adapter、直板机门禁与版本 profile |
+| `feature-ocr` | 小米 taiyi / `IVisionService` OCR 客户端 |
+| `feature-translate` | 小米原生翻译卡 launcher |
+| `compatibility` | 进程内 `CircuitBreaker` |
 
-- **Never** hook raw `KEYCODE_POWER` / `KEYCODE_VOLUME_DOWN` KeyEvents. Route *after* the system
-  已判定「这是 Screenshot Request」. (design §11)
-- **Prefer** Xiaomi partial-screenshot path. MediaProjection / 自绘选区 are **only** a future
-  AOSP/non-Xiaomi fallback — not the HyperOS main path.
-- **No** OCR / ONNX / OpenCV / network / DB / heavy Compose inside `system_server`,
-  `com.android.systemui`, or `com.miui.screenshot`. Those run in the SnapperX app / `:ocr` process.
-- **Hook failure MUST fall back** to original Xiaomi screenshot. Every hook body is
-  `try { snapperPath() } catch (t) { log(t); originalPath() }`. 3 crashes/boot → circuit-break.
-- **Do not** bypass `FLAG_SECURE`. SnapperX only consumes whatever image it is legitimately given.
-- **Do not** pass large Bitmaps through ordinary Binder/Intent. Use HardwareBuffer > SharedMemory > file.
-- **Translation default = Xiaomi native** (识屏/翻译，自带识别+显示). Third-party providers are opt-in fallback.
-- **Do not** hard-code obfuscated class/method names. Resolve via Adapter → DexKit → cache; on failure disable that hook.
-- **Do not** replace/overwrite `MIUIScreenshot.apk` on `/product`. Never write user screenshot pixels to logs.
+已删除的 `ipc`、`core-session`、`ppocr-sdk`、`hook-bridge`、Pin/Annotation/Export 等模块属于历史设计。不要恢复 13 模块、Bitmap IPC、PP-OCR/ONNX/OpenCV 或重型设置控制台，除非用户明确批准新的架构决策。当前轻量 MIUIx Compose 设置页属于已有实现。
 
-## 模块地图 (module map)
+## 不可违反的约束
 
-| module | 职责 | 进程 |
-|---|---|---|
-| `app/` | Settings UI · 权限 · 会话 · 模型管理 · Xposed 入口(`META-INF/xposed`) | app |
-| `hook-api/` | `ScreenshotHookAdapter` · `HookPoints` · `RomEnvironment`（纯接口） | — |
-| `hook-xiaomi/` | 各 HyperOS 版本 Adapter + `resolver/`(DexKit) + `rules/` | 目标系统进程 |
-| `hook-bridge/` | `ScreenshotRouter` · `SelectionBridge` · `ResultBridge` | 目标系统进程 |
-| `ipc/` | AIDL · `HardwareBufferTransport` · `SharedMemoryTransport` | 跨进程 |
-| `core-session/` | `CaptureSession` · `SessionState` 状态机 · `SessionRepository` | app |
-| `feature-pin/` | `PinService` · `PinWindow` · `PinGestureController`（WindowManager overlay） | app |
-| `feature-ocr/` | `OcrEngine` · `PpOcrV6SmallEngine` · `OcrWorkerService`(`:ocr`) | `:ocr` |
-| `ppocr-sdk/` | PaddleOCR 官方 ppocr-android 基线（ONNX Runtime + OpenCV） | `:ocr` |
-| `feature-translate/` | `TranslationProvider` · **`XiaomiNativeTranslationProvider`(默认)** · Edge/DeepL/OpenAI(fallback) | app |
-| `feature-annotation/` | `AnnotationScene` · `element/` · `renderer/`（场景图，非直接改 Bitmap） | app |
-| `feature-export/` | Save/Share，统一基于 `CaptureSession`（MediaStore） | app |
-| `compatibility/` | `HookCache` · `DeviceProfile` · `CircuitBreaker` | 全局 |
+- 不 Hook 原始 `KEYCODE_POWER` / `KEYCODE_VOLUME_DOWN`；H10 只改写已进入小米 dispatcher 的截图消息。
+- 不硬编码混淆类/方法到业务逻辑；使用 version-keyed profile，并在运行时结构核验。
+- H3 磁吸只能变换传入小米矩形 `onTouch` 的临时 `MotionEvent` 坐标；不得接管选框对象、绘制、最小尺寸或裁剪。进入阈值 12dp、释放阈值 18dp。
+- 所有 Hook 回调必须先检查熔断 gate；异常通过 `reportHookFailure` 计数并让原生方法继续。
+- 版本不匹配、Hook 点未解析、无选区、无文字、服务/模型/翻译卡不可用和用户取消不是熔断错误。
+- 熔断仅在当前 `com.miui.screenshot` 进程有效，阈值 3；不持久化、不提供设置页重置按钮。
+- H10 改写失败必须先恢复原始 `Message.what`。
+- H11 内部全屏请求只能一次性旁路本次 H10；HyperOS 3 点击“截图”必须先走原生 deactivate/dismiss，并确认区域窗口 detach 后再派发；HyperOS 4 复用控制器原生全屏回调。快速关闭修改控制器实际持有的窗口参数，失败时恢复参数或走延时回落。
+- 缓存只持有自己的不可变 Bitmap 副本；动作读取独占快照并在 `finally` 回收。新请求、新控制器和所有 dismiss 路径都要清理会话。
+- 不扩大 LSPosed scope，不替换系统 APK，不绕 `FLAG_SECURE`，不记录像素/OCR 正文/译文。
+- 不因实现复杂而重写、删功能、做占位或假实现；优先在现有调用链增量修复。
 
-## Hook 点优先级（详见 docs/HOOKING.md）
+## 主开关
 
-`H1 截图请求路由(Full→Partial)` → `H2 区域会话建立` → `H3 选区确认` → `H4 Crop Result(最值钱)` → `H5 保存`。
-先改 request mode/dispatcher，其次 controller 调用；**绝不**模拟三指手势。
+设置页只能通过 `XposedService.getRemotePreferences("snapperx")` 读写 `hook_enabled`。`SnapperXApp` 监听 libxposed service；未连接时开关禁用并说明原因。旧 App SharedPreferences 中同名键只允许迁移一次，成功后删除。Hook 侧读取失败仍默认 ON，开关变化需重启 `com.miui.screenshot`。
 
-## Testing / commands
+## 验证命令
 
-```bash
-# ⚠️ 本机用本地 Gradle，别用 ./gradlew（wrapper 自下载被代理破坏，见 README「构建前置」）
-/c/Android/gradle-8.13/bin/gradle help              # 工程可解析（已通过）
-/c/Android/gradle-8.13/bin/gradle lint test
-/c/Android/gradle-8.13/bin/gradle :app:assembleDebug
-bash scripts/re/device-facts.sh    # Phase 0 只读采集真机信息
+```powershell
+$env:JAVA_HOME='C:\Android\jdk-17.0.20.1+1'
+$env:Path="$env:JAVA_HOME\bin;C:\Android\gradle-8.13\bin;$env:Path"
+gradle.bat lint test :app:assembleDebug :app:assembleRelease --no-configuration-cache
+gradle.bat :hook-api:connectedDebugAndroidTest --no-configuration-cache
+git diff --check
 ```
 
-验收铁律：任何异常路径下 **系统原生截图仍可用**（测试矩阵见 `docs/TESTING.md`）。
+修改 Hook 后还要检查 ON/OFF、H3/H4/H6/H7/H9/H10/H11、进入/重画/无效点按后均不再出现选区教学动画、磁吸的新建/边框缩放/整框移动、竖屏右侧八键顺序与“无选区双键/操作中全隐藏/有效选区八键”状态、横屏左上角关闭与底部七键、OCR/翻译的文字→旋转环→文字状态及无文字时“无”两秒回落、连续不同选区、OCR、翻译卡、截图键相册原图、原生取消/返回/主动 dismiss 和 logcat。Kotlin daemon 在受限环境可能因用户目录访问失败后自动回退 in-process；以最终 Gradle 结果为准。
 
-## Phase 0 逆向（只读，先做再写代码）
+## 文档事实层级
 
-先跑 `scripts/re/*`（只读，不截屏、不写设备），回答 `docs/DESIGN.md` §43 的十四问，
-回填 `docs/reverse-engineering/hyperos-3-a16-fuxi/{hook-candidates,partial-callgraph}.md`。
-翻译默认走原生 → 先定 `native-translation.md` 的调起契约（Intent/AIDL、Rect vs Bitmap、显示面）。
-工具链（Windows + git-bash 本机，均在 `C:\Android\`）：JDK 17 @ `jdk-17.0.20.1+1`、JADX 1.5.1 @ `jadx`、Android SDK（`android-36`/`build-tools;36.0.0`/`platform-tools`）、Gradle 8.13 @ `gradle-8.13` 均已装并验证（`:app:assembleDebug` **BUILD SUCCESSFUL**，产出 debug APK，见 README「构建前置」）。RE-001/002/003/005 已完成（JADX 静态回填）；RE-004（DexKit）延后，需 on-device debug 构建（现已解锁——debug APK 已可打出）。
+当前事实优先级：源码与 Git → 本文件/`README.md`/`docs/DESIGN.md`/`docs/TASKS.md`/`docs/TESTING.md` → `HANDOFF.md` 导航 → `docs/archive/` 历史设计与参考材料。
 
-## Docs 索引 (source of truth)
-
-- 设计总纲：`docs/DESIGN.md`
-- 架构：`docs/ARCHITECTURE.md` ｜ Hook：`docs/HOOKING.md` ｜ OCR：`docs/OCR.md`
-- IPC：`docs/IPC.md` ｜ 测试：`docs/TESTING.md` ｜ 任务：`docs/TASKS.md`
-- 逆向：`docs/reverse-engineering/`（含 `native-translation.md`）｜ 原始资料索引：`docs/reference/ASSETS.md`
-
-## 工作方式
-
-文档驱动，一任务一 Issue（见 `docs/TASKS.md`）。每个任务的 Definition of Done：
-编译 / lint / 单测 / 设备测试步骤 / 变更文档 / **Fail-safe 检查** / 无无关重构 / diff review。
+文档入口为 `docs/README.md`，旧设计和原交接全文位于 `docs/archive/`。系统 APK/反编译材料集中在 `re-artifacts/`，设备日志/临时截图集中在 `scratch/`，发布签名只保存在本机 `.signing/` 与 `keystore.properties`；这些内容不得提交。

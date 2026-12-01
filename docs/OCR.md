@@ -1,32 +1,12 @@
-# OCR
+# OCR 当前实现
 
-> 权威内容在 `DESIGN.md` §21、§26。本文件记录引擎与模型细节。
+OCR 在 `com.miui.screenshot` 内复用小米原生能力：
 
-## 引擎抽象
+1. 优先调用 profile 指定的 taiyi `ocr_ner` 客户端；
+2. 结果为空或不可用时，fallback 到 `com.xiaomi.aicr.vision.IVisionService`；
+3. OCR 键将结果复制到剪贴板并关闭截图层；翻译键把文本交给小米原生翻译卡；
+4. 日志只记录状态和文字长度，不记录正文。
 
-```
-OcrEngine.recognize(image): OcrResult   // OcrResult = text + 每行/词 Rect 几何
-  ├─ PpOcrEngine          (primary, 基于 :ppocr-sdk = PP-OCRv6 small)
-  └─ MLKitFallbackEngine  (fallback, 无模型/初始化失败时)
-```
+每个 OCR/翻译动作持有自己的 Bitmap 快照，并在协程 `finally` 中回收。缓存清理不会回收仍在使用的动作快照。
 
-## 进程隔离（硬规则）
-
-OCR 只在独立 `:ocr` 进程（`OcrWorkerService`，`android:process=":ocr"`）里跑。
-ONNX/OpenCV native 崩溃只杀 `:ocr`，不波及主 UI，更不波及被 Hook 的系统进程。
-
-## 模型分发（§26）
-
-- 模型 `*.onnx` / `*.nb` **不入库**（见 `.gitignore`），**运行时下载**到 App 私有目录并校验哈希。
-- 目录约定：`<app files>/models/ppocrv6/{det,rec}/`（待实现时定稿）。
-- 无网/失败 → 提示并回落 ML Kit（若可用）。
-
-## 基线来源
-
-PaddleOCR 官方 Android 部署（ONNX Runtime + OpenCV，minSdk 26，含 PP-OCRv6_small）：
-https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/inference_deployment/cross_platform/android_deployment.md
-**不重写**其前/后处理（见 `:ppocr-sdk`）。
-
-## 与翻译的关系
-
-fallback 翻译 Provider 依赖本模块的 Rect 几何做显示对齐；默认的小米原生翻译**不经过**本模块（原生自带识别，见 `DESIGN.md` §22）。
+SnapperX 不内置 PP-OCR、ML Kit、ONNX Runtime 或 OpenCV，也不下载模型。相关内容是早期历史方案。

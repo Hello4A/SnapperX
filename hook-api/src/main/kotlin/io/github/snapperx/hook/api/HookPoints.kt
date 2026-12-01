@@ -9,7 +9,7 @@ import java.lang.reflect.Executable
  * as "disable that hook and keep the native screenshot path" — never crash the host process.
  *
  * Priority of interest (see docs/HOOKING.md): [cropResult] > [screenshotDispatcher] >
- * [partialController] > [saveMethod] > the rest.
+ * [partialController] > [selectionChanged] > [saveMethod] > the rest.
  */
 data class HookPoints(
     /** Unified screenshot request dispatch (full vs partial). H1. */
@@ -18,12 +18,19 @@ data class HookPoints(
     val partialScreenshotEntry: Executable? = null,
     /** The partial-screenshot controller class, if one exists. H2. */
     val partialController: Class<*>? = null,
+    /** Concrete rectangle touch listener used by H3's coordinate-only edge snapping. */
     val selectionChanged: Executable? = null,
     val selectionConfirmed: Executable? = null,
     /** Bitmap/HardwareBuffer of the cropped region — the single most valuable hook. H4. */
     val cropResult: Executable? = null,
     val saveMethod: Executable? = null,
     val toolbarBuilder: Executable? = null,
+    /**
+     * Generation-neutral "partial screenshot UI is ready" choke point. HyperOS 4 no longer returns a
+     * ViewBinding object: its `i1.w#w(int, RectF, callback)` method wires the existing view hierarchy in
+     * place. Adapters may hook this target and obtain the receiver/callback from the invocation.
+     */
+    val partialUiReady: Executable? = null,
     /**
      * ViewBinding factory for the native bottom ActionBar (`Q2.C0713a#c(LayoutInflater,ViewGroup,boolean)`
      * on vc 10602018). After it returns the bound binding, we inject the OCR / translate keys into its

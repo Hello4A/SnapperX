@@ -23,6 +23,13 @@ interface HookHost {
     fun logError(message: String, error: Throwable? = null)
 
     /**
+     * Report an integrity failure in Hook installation or execution. Unlike [logError], this contributes to the
+     * process-local circuit breaker. Expected compatibility fallback and OCR/translation availability failures
+     * MUST use ordinary logging instead.
+     */
+    fun reportHookFailure(message: String, error: Throwable? = null)
+
+    /**
      * Install a READ-ONLY around-observer on [target]. The host invokes the original method, passes its
      * return value to [onResult] (guarded — any throwable there is swallowed), then returns the original
      * result unchanged so the host sees behaviour identical to no hook at all.
@@ -76,11 +83,31 @@ interface HookHost {
     fun interceptBefore(target: Executable, interceptor: BeforeHookContext.() -> Unit): Boolean
 
     /**
+     * Install an around-hook that may replace the arguments passed to the original method, but may neither skip the
+     * original nor replace its result. The host owns `proceed(...)` and invokes [HookArgumentTransform.onComplete]
+     * in `finally`, so adapters can safely lend short-lived objects such as copied MotionEvents without coupling to
+     * libxposed's Chain type.
+     *
+     * Returning null keeps the original argument array. Transformer failure also falls back to the original call;
+     * the native host method always remains the final authority.
+     */
+    fun transformArguments(
+        target: Executable,
+        transformer: (thisObject: Any?, args: Array<out Any?>) -> HookArgumentTransform?,
+    ): Boolean
+
+    /**
      * Read a boolean preference from the module's remote shared preferences. Used by adapters to check user toggles
      * (e.g. force-partial-screenshot) at hook time without coupling to the Xposed framework.
      */
     fun getPreference(name: String, key: String, defaultValue: Boolean): Boolean
 }
+
+/** Replacement arguments plus a mandatory-safe cleanup callback run after the original method returns or throws. */
+data class HookArgumentTransform(
+    val arguments: Array<Any?>,
+    val onComplete: () -> Unit = {},
+)
 
 /**
  * Context passed to a before-hook interceptor. Provides access to the call's receiver, arguments, and the ability

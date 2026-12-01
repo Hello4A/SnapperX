@@ -1,9 +1,11 @@
 package io.github.snapperx.hook
 
+import android.os.Build
 import android.util.Log
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
+import io.github.snapperx.hook.api.HookArgumentTransform
 import io.github.snapperx.hook.api.HookHost
 import java.lang.reflect.Executable
 
@@ -29,9 +31,12 @@ class SnapperXModule : XposedModule(), HookHost {
         // TOP-LEVEL FAIL-SAFE: nothing below may propagate into the host process.
         try {
             if (!param.isFirstPackage) return
+            // libxposed API 101 marks onPackageLoaded/defaultClassLoader as Android Q+. The shipped Xiaomi
+            // adapter targets Android 16, but keep the runtime guard explicit for minSdk 26 and Lint.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
             SnapperXCore.install(this, param.packageName, param.defaultClassLoader, isHookEnabled())
         } catch (t: Throwable) {
-            logError("onPackageLoaded failed; native screenshot unaffected", t)
+            reportHookFailure("onPackageLoaded failed; native screenshot unaffected", t)
         }
     }
 
@@ -53,22 +58,35 @@ class SnapperXModule : XposedModule(), HookHost {
         }
     }
 
+    override fun reportHookFailure(message: String, error: Throwable?) {
+        val trippedNow = SnapperXCore.recordHookFailure()
+        if (trippedNow) {
+            logError("Circuit breaker tripped after repeated Hook failures; callbacks disabled for this process", error)
+        } else {
+            logError(message, error)
+        }
+    }
+
+    private fun callbacksAllowed(): Boolean = !SnapperXCore.isCircuitBreakerTripped
+
     override fun observe(target: Executable, onResult: (Any?) -> Unit): Boolean =
         try {
             hook(target)
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept { chain ->
                     val result = chain.proceed()
-                    try {
-                        onResult(result)
-                    } catch (_: Throwable) {
-                        // Observation must never alter the host's behaviour.
+                    if (callbacksAllowed()) {
+                        try {
+                            onResult(result)
+                        } catch (t: Throwable) {
+                            reportHookFailure("Observer callback failed; native result preserved", t)
+                        }
                     }
                     result
                 }
             true
         } catch (t: Throwable) {
-            logError("Failed to install observer on $target", t)
+            reportHookFailure("Failed to install observer on $target", t)
             false
         }
 
@@ -78,17 +96,18 @@ class SnapperXModule : XposedModule(), HookHost {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept { chain ->
                     val result = chain.proceed()
-                    try {
-                        inject(result)
-                    } catch (t: Throwable) {
-                        // A failed injection must never alter/crash the host — native ActionBar stays intact.
-                        logError("Key injection failed; native ActionBar unaffected", t)
+                    if (callbacksAllowed()) {
+                        try {
+                            inject(result)
+                        } catch (t: Throwable) {
+                            reportHookFailure("Key injection failed; native ActionBar unaffected", t)
+                        }
                     }
                     result
                 }
             true
         } catch (t: Throwable) {
-            logError("Failed to install injector on $target", t)
+            reportHookFailure("Failed to install injector on $target", t)
             false
         }
 
@@ -98,17 +117,19 @@ class SnapperXModule : XposedModule(), HookHost {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept { chain ->
                     val result = chain.proceed()
-                    try {
-                        // After proceed() the constructor has finished, so the receiver is fully initialised.
-                        onInstance(chain.thisObject)
-                    } catch (_: Throwable) {
-                        // Capturing must never alter the host's behaviour.
+                    if (callbacksAllowed()) {
+                        try {
+                            // After proceed() the constructor has finished, so the receiver is fully initialised.
+                            onInstance(chain.thisObject)
+                        } catch (t: Throwable) {
+                            reportHookFailure("Receiver capture callback failed; native result preserved", t)
+                        }
                     }
                     result
                 }
             true
         } catch (t: Throwable) {
-            logError("Failed to install receiver capture on $target", t)
+            reportHookFailure("Failed to install receiver capture on $target", t)
             false
         }
 
@@ -117,6 +138,7 @@ class SnapperXModule : XposedModule(), HookHost {
             hook(target)
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept { chain ->
+                    if (!callbacksAllowed()) return@intercept chain.proceed()
                     var skip = false
                     var replacement: Any? = null
                     val ctx = object : io.github.snapperx.hook.api.BeforeHookContext {
@@ -131,13 +153,45 @@ class SnapperXModule : XposedModule(), HookHost {
                         interceptor(ctx)
                     } catch (t: Throwable) {
                         // A failed interceptor must never alter/crash the host — original method proceeds.
-                        logError("Before-hook interceptor failed; original method proceeds", t)
+                        reportHookFailure("Before-hook interceptor failed; original method proceeds", t)
                     }
                     if (skip) replacement else chain.proceed()
                 }
             true
         } catch (t: Throwable) {
-            logError("Failed to install before-hook on $target", t)
+            reportHookFailure("Failed to install before-hook on $target", t)
+            false
+        }
+
+    override fun transformArguments(
+        target: Executable,
+        transformer: (thisObject: Any?, args: Array<out Any?>) -> HookArgumentTransform?,
+    ): Boolean =
+        try {
+            hook(target)
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept { chain ->
+                    if (!callbacksAllowed()) return@intercept chain.proceed()
+                    val transformed = try {
+                        transformer(chain.thisObject, chain.args.toTypedArray())
+                    } catch (t: Throwable) {
+                        reportHookFailure("Argument transformer failed; original arguments preserved", t)
+                        null
+                    }
+                    if (transformed == null) return@intercept chain.proceed()
+                    try {
+                        chain.proceed(transformed.arguments)
+                    } finally {
+                        try {
+                            transformed.onComplete()
+                        } catch (t: Throwable) {
+                            reportHookFailure("Argument-transform cleanup failed", t)
+                        }
+                    }
+                }
+            true
+        } catch (t: Throwable) {
+            reportHookFailure("Failed to install argument transformer on $target", t)
             false
         }
 

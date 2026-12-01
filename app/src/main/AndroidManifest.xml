@@ -2,11 +2,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <queries>
+        <package android:name="com.miui.screenshot" />
+    </queries>
+
     <application
         android:name=".SnapperXApp"
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="SnapperX"
         android:supportsRtl="true"
+        android:theme="@style/Theme.SnapperX"
         tools:targetApi="36">
 
         <!-- SnapperX is a MODERN libxposed module — discovered via META-INF/xposed/* (module.prop

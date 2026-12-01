@@ -1,29 +1,26 @@
-# scripts/re — Phase 0 逆向脚本（只读）
+# 逆向与版本核验脚本
 
-支撑 DESIGN §71 的逆向任务。**全部只读**：只采集版本/包元数据与 App 二进制，
-**绝不**截取任何屏幕内容、**绝不**写设备、**绝不**替换任何系统 APK。
+脚本只采集设备和包信息、拉取系统 APK 或分析本机 APK，不替换系统文件。
 
-## 脚本
+| 脚本 | 用途 |
+|---|---|
+| `device-facts.sh [SERIAL]` | 通过 adb 读取设备与截图包元数据 |
+| `pull-miuiscreenshot.sh [SERIAL]` | 将截图组件 APK 拉取到本机 `re-artifacts/` |
+| `jadx-keywords.txt` | 早期 JADX 调用链检索词 |
+| `verify-hyperos-profiles.ps1` | 用 apkanalyzer 核对已登记版本的 DEX 描述符 |
 
-| 脚本 | 任务 | 作用 |
-|---|---|---|
-| `device-facts.sh [SERIAL]` | RE-001 ☑ | 采集设备/包基线（已对真机 `3313dc5e` 跑通 → DESIGN §14） |
-| `pull-miuiscreenshot.sh [SERIAL]` | RE-002 ☑ | `adb pull` `com.miui.screenshot` base.apk 到 `re-artifacts/`（git-ignored，不入库） |
-| `jadx-keywords.txt` | RE-003 ☑ | JADX/grep 关键词集，定位 H1–H5 与原生翻译对接（已反编译，产出 `re-artifacts/jadx-out/`） |
+## 离线 profile 核验
 
-## RE-004：DexKit「只扫描不 Hook」resolver（计划）
+需要 JDK 17 和 Android SDK Command-line Tools。将用于核验的系统 APK 放在仓库根目录的 `re-artifacts/apks/`，然后执行：
 
-- 在 **debug** 构建里加一个 resolver：用 DexKit 2.x 按特征（字符串/方法签名/调用关系）在运行时解析
-  被混淆的类/方法，产出 `HookPoints` 候选，**只打印不注入**。
-- 结果按 `com.miui.screenshot` versionCode（`10602018`）建缓存 key。
-- 输出回填到 `docs/reverse-engineering/hyperos-3-a16-fuxi/hook-candidates.md`（§43 十四问 + §44 卡片）。
-- DexKit Core 为 LGPL-3.0，仅依赖引入，不改源码（见 `THIRD_PARTY_NOTICES.md`）。
+```powershell
+$env:JAVA_HOME='C:\Android\jdk-17.0.20.1+1'
+$env:ANDROID_HOME='C:\Android'
+.\scripts\re\verify-hyperos-profiles.ps1
+```
 
-## 前置
+可以通过 `-ApkDirectory` 指定其他目录。APK 与反编译结果均被忽略，不能上传到源码仓库。核验只说明方法描述符存在，实际交互还需要真机回归。
 
-- `adb` 在 PATH；设备已连接并授权（`adb devices` 可见）。
-- JADX（RE-003）依赖 **JDK 17+**：本机（Windows + git-bash）已装 JDK 17 @ `C:\Android\jdk-17.0.20.1+1` 与 JADX 1.5.1 @ `C:\Android\jadx`（`~/.bashrc` 已导出 `JAVA_HOME`+`PATH`）→ RE-003 已在本机跑通。RE-004（DexKit）仍需 on-device debug 构建。
+版本、哈希与核验范围见[适配矩阵](../../docs/reverse-engineering/hyperos-3-4-profile-matrix.md)，历史调用链见 [fuxi 笔记](../../docs/reverse-engineering/hyperos-3-a16-fuxi/)。当前实现使用版本 profile 和结构核验；早期 DexKit resolver 计划属于历史方案。
 
-## 环境提示
-
-- 若 `adb devices` 为空但设备确实连着，试 `adb reconnect`（本项目曾据此恢复设备 `3313dc5e`）。
+设备采集需要 `adb` 在 PATH，Shell 脚本可在 Bash / Git Bash 中执行。多设备连接时传入实际 SERIAL。日志和截图保存在 `scratch/`，提交问题前先移除设备标识和正文内容。
