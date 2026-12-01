@@ -1,31 +1,7 @@
-# 跨进程传输 IPC
+# IPC 状态
 
-> 权威内容在 `DESIGN.md` §46–§47。本文件是 `:ipc` 模块速查。
+当前 SnapperX 不传输截图 Bitmap，也没有 `:ipc` 模块。
 
-## 铁律
+H4/H7、OCR 和翻译调用都发生在 `com.miui.screenshot` 进程内。`CroppedRegionCache` 只保存一份缓存自有的不可变副本；每次动作再取得调用方独占快照。像素不会写入日志、磁盘、Intent 或普通 Binder。
 
-**绝不**把大 Bitmap 作为普通 Binder 事务参数（`TransactionTooLargeException` / 泄露 / 慢）。
-
-## 图像传输优先级
-
-```
-HardwareBuffer   >   SharedMemory (ashmem)   >   临时文件(fd/路径, 用后即删)
-   (零拷贝首选)          (次选)                    (兜底; 只写 App 私有目录)
-```
-
-- 控制消息（小、结构化）→ 普通 AIDL/Binder。
-- 图像（大）→ 上面三选一，传 **句柄**，不传像素数组。
-
-## 生命周期
-
-每个 handle 有明确 owner 与释放时机；App 进程消费完**立即释放**，避免 GraphicBuffer 泄露（§47）。
-
-## 参与进程
-
-`com.miui.screenshot`（Hook 端，生产者）→ `io.github.snapperx` 主进程（消费者）→ 视需要再转 `:ocr` 进程。
-
-## 计划类型（骨架）
-
-- AIDL：`ISnapperXImageChannel`（send handle + metadata）
-- `ImageHandle`（buffer 类型标记 + 尺寸 + 释放回调）
-- 传输失败 → 上抛，Hook 端据 §13 回落原生。
+早期 HardwareBuffer / SharedMemory / 临时文件搬图方案已随 13 模块架构一起否决。`docs/archive/` 和部分逆向文档中仍保留这条历史路线，仅用于溯源，不是实现要求。

@@ -4,7 +4,7 @@ import android.os.Build
 import io.github.snapperx.compat.CircuitBreaker
 import io.github.snapperx.hook.api.HookHost
 import io.github.snapperx.hook.api.RomEnvironment
-import io.github.snapperx.hook.xiaomi.HyperOS3Android16Adapter
+import io.github.snapperx.hook.xiaomi.HyperOsScreenshotAdapter
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -16,8 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * read-only observer is installed at most once per host process.
  *
  * FAIL-SAFE: this method never throws to the caller. Any failure leaves the native screenshot
- * untouched; after [CircuitBreaker.DEFAULT_THRESHOLD] failures this process, interception is disabled
- * for the boot and we stay fully native.
+ * untouched; after [CircuitBreaker.DEFAULT_THRESHOLD] failures, interception is disabled for the
+ * remainder of this screenshot-process lifetime and we stay fully native.
  */
 object SnapperXCore {
 
@@ -25,6 +25,12 @@ object SnapperXCore {
 
     private val breaker = CircuitBreaker()
     private val installed = AtomicBoolean(false)
+
+    val isCircuitBreakerTripped: Boolean
+        get() = breaker.isTripped
+
+    /** Record one Hook-integrity failure. Process-local by deliberate product choice. */
+    fun recordHookFailure(): Boolean = breaker.recordFailure()
 
     /**
      * Gate → resolve → install the read-only H4 observer. Safe to call from either entry point.
@@ -37,7 +43,7 @@ object SnapperXCore {
     fun install(host: HookHost, packageName: String, classLoader: ClassLoader, hookEnabled: Boolean) {
         try {
             if (packageName != PKG_SCREENSHOT) return
-            if (breaker.isTripped) {
+            if (!breaker.callbacksAllowed) {
                 host.logInfo("Circuit breaker tripped; staying fully native")
                 return
             }
@@ -53,7 +59,7 @@ object SnapperXCore {
             }
 
             val env = buildEnvironment()
-            val adapter = HyperOS3Android16Adapter()
+            val adapter = HyperOsScreenshotAdapter()
             if (!adapter.canHandle(env)) {
                 host.logInfo("No adapter for env (hyperOs=${env.hyperOsVersion}, sdk=${env.sdkInt}); staying native")
                 return
@@ -62,11 +68,7 @@ object SnapperXCore {
             val points = adapter.resolve(env, classLoader, host)
             adapter.install(points, host)
         } catch (t: Throwable) {
-            if (breaker.recordFailure()) {
-                host.logError("Circuit breaker tripped after repeated failures; interception disabled this boot", t)
-            } else {
-                host.logError("Xposed entry failed; native screenshot unaffected", t)
-            }
+            host.reportHookFailure("Xposed entry failed; native screenshot unaffected", t)
         }
     }
 

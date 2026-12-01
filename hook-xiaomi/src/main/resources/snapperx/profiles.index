@@ -1,0 +1,6 @@
+# SnapperX schema-v2 descriptor catalog. Paths are classpath resources, not APK filesystem paths.
+snapperx/profiles/hyperos3-10602018.properties
+snapperx/profiles/hyperos3-10602030.properties
+snapperx/profiles/hyperos3-10602034.properties
+snapperx/profiles/hyperos3-10602036.properties
+snapperx/profiles/hyperos4-10603037.properties

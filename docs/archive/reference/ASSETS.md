@@ -22,4 +22,4 @@
 ## 许可提醒
 
 GPL/AGPL 参考项目（如 HyperCeiler、DisableFlagSecure）**只读参考、不复制代码**进本 Apache-2.0 工程。
-详见 `../../THIRD_PARTY_NOTICES.md`。
+详见 [THIRD_PARTY_NOTICES.md](../../../THIRD_PARTY_NOTICES.md)。
