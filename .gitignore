@@ -47,3 +47,15 @@ scratch/
 .env.*
 !.env.example
 *.log
+
+# Local development notes and analysis tools
+/AGENTS.md
+/HANDOFF.md
+/docs/
+/scripts/
+/app/README.md
+/compatibility/README.md
+/feature-ocr/README.md
+/feature-translate/README.md
+/hook-api/README.md
+/hook-xiaomi/README.md
